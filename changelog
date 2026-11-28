@@ -1,3 +1,18 @@
+turnkey-ansible-19.1 (1) turnkey; urgency=medium
+
+  * Pin Semaphore to stable 2.20.23, resolving inventory setup failures in
+    the prior prerelease.
+  * Generate the Ansible SSH key without an overwrite prompt, replace the
+    prior generated authorization, and document project-scoped Semaphore keys.
+  * Maintain the LXC-over-SSH connection adapter alongside the appliance,
+    using the installed Ansible SSH transport.
+  * Pin the official Ansible examples and verify their source archive.
+  * Finish the source build without requiring an unrelated SSH agent.
+  * Give Semaphore a writable home so remote SSH automation can run.
+  * Reload running Semaphore after first-boot secrets are regenerated.
+
+ -- Liraz Siri <liraz@liraz.org>  Sat, 28 Nov 2026 12:00:00 +0000
+
 turnkey-ansible-19.0.3 (1) turnkey; urgency=medium
 
   * Highlights:

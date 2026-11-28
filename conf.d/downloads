@@ -1,17 +1,31 @@
 #!/bin/bash -ex
 
-dl() {
-    [ "$FAB_HTTP_PROXY" ] && PROXY="--proxy $FAB_HTTP_PROXY"
-    cd "$2"; curl -L -f -O -J $PROXY $1; cd -
-}
-
-# download semaphore deb
-REPO=semaphoreui/semaphore
-VERSION=$(NO_TAGS=y gh_releases $REPO | grep -v 'beta\|premium\|^v.0' | sort -V | tail -1)
-
-URL="https://github.com/$REPO/releases/download/${VERSION}/semaphore_${VERSION#v}_linux_amd64.deb"
+# Use the stable official Semaphore release exercised by the app's QA journey.
+# The checksum is pinned to the upstream release asset metadata.
+VERSION=2.20.23
+ARCHIVE="semaphore_${VERSION}_linux_amd64.deb"
+SHA256=9995e90960dc09ce786d97e2fd4bee26a3cfbb2775d7ac82c992969239d29c09
+URL="https://github.com/semaphoreui/semaphore/releases/download/v${VERSION}/${ARCHIVE}"
 SRC=/usr/local/src
-dl "$URL" "$SRC"
 
-URL="https://raw.githubusercontent.com/ansible-semaphore/semaphore/develop/deployment/systemd/semaphore.service"
-dl $URL $SRC
+if [ -n "${FAB_HTTP_PROXY:-}" ]; then
+    curl --fail --silent --show-error --location --proxy "$FAB_HTTP_PROXY" \
+        --output "$SRC/$ARCHIVE" "$URL"
+else
+    curl --fail --silent --show-error --location --output "$SRC/$ARCHIVE" "$URL"
+fi
+printf '%s  %s\n' "$SHA256" "$SRC/$ARCHIVE" | sha256sum --check --status
+
+# Pin the official Ansible examples to the upstream signed commit observed
+# during QA. Verify the source archive before including its example playbooks.
+EXAMPLES_COMMIT=b50586543c6c4be907fdc88f9f78a2b35d2a895f
+EXAMPLES_SHA256=02a3b75f728d7daf1be299ece33952c7a3ffda348060e7f829d01039037db7f0
+EXAMPLES_URL="https://github.com/ansible/ansible-examples/archive/${EXAMPLES_COMMIT}.tar.gz"
+if [ -n "${FAB_HTTP_PROXY:-}" ]; then
+    curl --fail --silent --show-error --location --proxy "$FAB_HTTP_PROXY" \
+        --output "$SRC/ansible-examples.tar.gz" "$EXAMPLES_URL"
+else
+    curl --fail --silent --show-error --location \
+        --output "$SRC/ansible-examples.tar.gz" "$EXAMPLES_URL"
+fi
+printf '%s  %s\n' "$EXAMPLES_SHA256" "$SRC/ansible-examples.tar.gz" | sha256sum --check --status

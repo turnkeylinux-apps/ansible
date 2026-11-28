@@ -22,6 +22,20 @@ Usage
 
 For examples of how to use the Ansible appliance, see `Usage`_.
 
+Semaphore keys are scoped to a project. After creating a project, add an SSH
+key in its **Key Store** when its inventory or repository needs SSH access.
+The Ansible account's generated key is at ``/home/ansible/.ssh/id_rsa`` and
+its passphrase is the Ansible password selected during first boot.
+An existing administrator-supplied key at that location is saved as
+``id_rsa.turnkey-backup-*`` before a new first-boot key is generated.
+
+To manage a remote LXC container through its host's SSH service, set
+``ansible_connection=lxc_ssh`` and ``lxc_host`` to the container name in the
+inventory. Set ``ansible_host`` to the LXC host's address. The SSH account
+needs permission to attach to the container.
+Set ``lxc_backend=lxc`` for native LXC or ``lxc_backend=lxd`` for LXD. The
+default selects LXD when both command-line tools are installed.
+
 Resources
 ---------
 

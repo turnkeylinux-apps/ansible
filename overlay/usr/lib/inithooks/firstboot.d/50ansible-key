@@ -1,7 +1,8 @@
 #!/bin/bash -e
 # add ansible ssh key to root's authorized_keys
 # allows ansible to login as root without a password
-# Also add keypair to example TurnKey Semaphore project
+# Semaphore keys belong to a project. An owner can add this key after
+# creating the project; a new installation does not yet have a project ID.
 
 APP_USER=ansible
 
@@ -15,12 +16,38 @@ if [[ $SUDOADMIN == "true" ]]; then
 else
     ADMIN_HOME=/root
 fi
-mkdir -p "$ADMIN_HOME/.ssh"
+if [[ $SUDOADMIN == "true" ]]; then
+    ADMIN_USER=admin
+else
+    ADMIN_USER=root
+fi
+install -d -m 0700 -o "$ADMIN_USER" -g "$(id -gn "$ADMIN_USER")" "$ADMIN_HOME/.ssh"
 PUB_KEY="$(cat /home/$APP_USER/.ssh/id_rsa.pub)"
-PRV_KEY="$(cat /home/$APP_USER/.ssh/id_rsa)"
-echo "$PUB_KEY" >> "$ADMIN_HOME/.ssh/authorized_keys"
-
-mysql -e " \
-    INSERT INTO semaphore.access_key VALUES (1,'Ansible SSH key','ssh',2,'$PUB_KEY','$PRV_KEY',0);" \
-        2>/dev/null \
-        || echo "A SSH key is already registered, skipping" >&2
+AUTH_KEYS="$ADMIN_HOME/.ssh/authorized_keys"
+PREVIOUS=/run/turnkey-ansible-previous.pub
+touch "$AUTH_KEYS"
+if [[ -s "$PREVIOUS" ]]; then
+    OLD_KEY="$(cat "$PREVIOUS")"
+    TMP_KEYS="$(mktemp "$ADMIN_HOME/.ssh/.authorized_keys.XXXXXX")"
+    if grep -Fvx -- "$OLD_KEY" "$AUTH_KEYS" > "$TMP_KEYS"; then
+        :
+    else
+        STATUS=$?
+        if [[ $STATUS != 1 ]]; then
+            rm -f "$TMP_KEYS"
+            exit "$STATUS"
+        fi
+    fi
+    chown "$ADMIN_USER:$(id -gn "$ADMIN_USER")" "$TMP_KEYS"
+    chmod 0600 "$TMP_KEYS"
+    mv -f "$TMP_KEYS" "$AUTH_KEYS"
+    rm -f "$PREVIOUS"
+fi
+if ! grep -Fxq -- "$PUB_KEY" "$AUTH_KEYS"; then
+    if [[ -s "$AUTH_KEYS" ]] && [[ $(tail -c 1 "$AUTH_KEYS" | wc -l) -eq 0 ]]; then
+        printf '\n' >> "$AUTH_KEYS"
+    fi
+    printf '%s\n' "$PUB_KEY" >> "$AUTH_KEYS"
+fi
+chown "$ADMIN_USER:$(id -gn "$ADMIN_USER")" "$AUTH_KEYS"
+chmod 0600 "$AUTH_KEYS"

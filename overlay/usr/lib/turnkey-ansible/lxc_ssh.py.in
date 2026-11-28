@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+DOCUMENTATION = __DOCUMENTATION__
+
+import shlex
+from pathlib import Path
+
+from ansible.errors import AnsibleConnectionFailure, AnsibleError
+from ansible.plugins.connection.ssh import Connection as SSHConnection
+
+
+class Connection(SSHConnection):
+    """Run Ansible through the packaged SSH transport and remote LXC CLI."""
+
+    transport = 'lxc_ssh'
+    _lxc_cli = None
+
+    def _container_command(self, command):
+        if self._lxc_cli is None:
+            backend = self.get_option('lxc_backend')
+            for candidate, executable in (('lxd', 'lxc'), ('lxc', 'lxc-attach')):
+                if backend not in ('auto', candidate):
+                    continue
+                status, _, _ = super().exec_command('command -v ' + executable + ' >/dev/null',
+                                                    sudoable=False)
+                if status == 0:
+                    self._lxc_cli = candidate
+                    break
+            if self._lxc_cli is None:
+                raise AnsibleConnectionFailure('Remote host has no command for LXC backend: ' + backend)
+
+        name = self.get_option('lxc_host')
+        if not name:
+            raise AnsibleConnectionFailure('Specify lxc_host or lxc_container')
+        if self._lxc_cli == 'lxd':
+            prefix = 'lxc exec ' + shlex.quote(name) + ' --mode=non-interactive -- '
+        else:
+            prefix = 'lxc-attach --name ' + shlex.quote(name) + ' -- '
+        return prefix + '/bin/sh -c ' + shlex.quote(command)
+
+    def exec_command(self, cmd, in_data=None, sudoable=True):
+        return super().exec_command(self._container_command(cmd), in_data=in_data, sudoable=sudoable)
+
+    def put_file(self, in_path, out_path):
+        data = Path(in_path).read_bytes()
+        command = ('cat > ' if data else ': > ') + shlex.quote(out_path)
+        result = self.exec_command(command, in_data=data or None, sudoable=False)
+        if result[0]:
+            raise AnsibleError('LXC upload failed: ' + repr(result[2]))
+        return result
+
+    def fetch_file(self, in_path, out_path):
+        result = self.exec_command('cat < ' + shlex.quote(in_path), sudoable=False)
+        if result[0]:
+            raise AnsibleError('LXC download failed: ' + repr(result[2]))
+        Path(out_path).write_bytes(result[1])
+        return result

@@ -30,24 +30,24 @@ source ~/.keychain/\$(hostname)-sh
 _EOF_
 chmod 0755 /home/$ADMIN_USER/.bashrc.d/keychain
 
-# clone lxc_ssh.py (using fork as origin repo is no longer maintained).
-git clone --depth=1 https://github.com/andreasscherbaum/ansible-lxc-ssh.git $SRC/ansible-lxc-ssh
-rm -f /usr/share/ansible/plugins/connection/lxc_ssh.py
-ln -s $SRC/ansible-lxc-ssh/lxc_ssh.py /usr/share/ansible/plugins/connection/lxc_ssh.py
+# Build the LXC-over-SSH adapter against the installed Ansible SSH options.
+python3 /usr/lib/turnkey-ansible/install-lxc-plugin.py
 
-# git clone ansible-examples
-su - $ADMIN_USER -c "git clone --depth=1 https://github.com/ansible/ansible-examples.git /home/ansible/examples"
+# Install the pinned official Ansible example playbooks for the Ansible user.
+mkdir -p /home/ansible/examples
+tar -xzf "$SRC/ansible-examples.tar.gz" --strip-components=1 --no-same-owner -C /home/ansible/examples
+chown -R "$ADMIN_USER:$ADMIN_USER" /home/ansible/examples
+rm -f "$SRC/ansible-examples.tar.gz"
 
 # install & configure semaphore
 CONF=/etc/semaphore/config.json
 mkdir -p "$(dirname $CONF)"
-adduser --system --no-create-home --disabled-login --group --shell=/bin/false $DB_USER
+adduser --system --home /var/lib/semaphore --disabled-login --group --shell=/bin/false $DB_USER
+install -d -m 0750 -o "$DB_USER" -g "$DB_USER" /var/lib/semaphore
 
 apt-get install -y $SRC/semaphore_*.deb
 rm -rf $SRC/semaphore_*.deb
-mv $SRC/semaphore.service /etc/systemd/system/
-
-sed -iE 's|/home/semaphore/config.json|/etc/semaphore/config.json|' /etc/systemd/system/semaphore.service
+test -f /etc/systemd/system/semaphore.service
 
 cat > "$(dirname $CONF)/env" <<EOF
 SEMAPHORE_CONFIG=$CONF
@@ -84,4 +84,3 @@ EOF
 sed -i '\| *"web_host"| s|:.*|: "",|' $CONF
 
 service mysql stop
-killall ssh-agent

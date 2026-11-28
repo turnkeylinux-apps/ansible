@@ -16,7 +16,12 @@ import getopt
 import subprocess
 from subprocess import PIPE
 import signal
-import shlex
+import os
+import pwd
+import tempfile
+import hashlib
+import shutil
+from pathlib import Path
 import bcrypt
 
 from libinithooks.dialog_wrapper import Dialog
@@ -77,11 +82,49 @@ def main():
     if err:
         fatal(err)
 
-    """use ssh-keygen to create an rsa key pair using the same password"""
-    subprocess.call(['su', username, '-c',
-                     f'ssh-keygen -q -b 4096 -t rsa -f $HOME/.ssh/id_rsa -N {shlex.quote(password)}'])
-    if err:
-        fatal(err)
+    # Headless provisioning may already have generated a key. Create the
+    # replacement separately so ssh-keygen never blocks on an overwrite
+    # prompt and an unsuccessful generation leaves the previous key intact.
+    user = pwd.getpwnam(username)
+    ssh_dir = Path(user.pw_dir) / '.ssh'
+    ssh_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chown(ssh_dir, user.pw_uid, user.pw_gid)
+    key = ssh_dir / 'id_rsa'
+    previous = Path('/run/turnkey-ansible-previous.pub')
+    old_public = key.with_suffix('.pub')
+    managed = Path('/var/lib/turnkey-ansible/key.sha256')
+    with tempfile.TemporaryDirectory(prefix='.turnkey-key-', dir=ssh_dir) as temp:
+        os.chown(temp, user.pw_uid, user.pw_gid)
+        new_key = Path(temp) / 'id_rsa'
+        try:
+            result = subprocess.run(['runuser', '-u', username, '--', 'ssh-keygen', '-q',
+                                     '-b', '4096', '-t', 'rsa', '-f', str(new_key),
+                                     '-N', password], stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, check=False)
+        except OSError:
+            fatal('Unable to start SSH key generation')
+        if result.returncode:
+            fatal('Unable to generate the Ansible SSH key')
+        old_hash = hashlib.sha256(old_public.read_bytes()).hexdigest() if old_public.exists() else None
+        was_managed = managed.exists() and managed.read_text().strip() == old_hash
+        if key.exists() and not was_managed:
+            # Preserve an existing key supplied by the administrator.
+            fd, backup_name = tempfile.mkstemp(prefix='id_rsa.turnkey-backup-', dir=ssh_dir)
+            os.close(fd)
+            backup = Path(backup_name)
+            shutil.copy2(key, backup)
+            if old_public.exists():
+                shutil.copy2(old_public, str(backup) + '.pub')
+        if was_managed:
+            previous.write_text(old_public.read_text())
+            previous.chmod(0o600)
+        else:
+            previous.unlink(missing_ok=True)
+        os.replace(new_key, key)
+        os.replace(new_key.with_suffix('.pub'), old_public)
+        managed.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        managed.write_text(hashlib.sha256(old_public.read_bytes()).hexdigest() + '\n')
+        managed.chmod(0o600)
 
 
 if __name__ == "__main__":
