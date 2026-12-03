@@ -16,6 +16,16 @@ trap cleanup EXIT
 
 install -d -o ansible -g ansible -m 0700 "$work"
 
+# Load the installed locale configuration into this test environment. A real
+# SSH login is checked separately by the release canary.
+unset LANG LC_ALL LC_CTYPE
+set -a
+. /etc/default/locale
+set +a
+test "$(locale charmap)" = UTF-8
+ansible --version >/dev/null
+runuser -u ansible -- ansible --version >/dev/null
+
 systemctl --quiet is-active \
     semaphore.service nginx.service mariadb.service multi-user.target
 grep -Fq '[40ansible] successfully completed' /var/log/inithooks.log

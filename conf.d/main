@@ -1,5 +1,8 @@
 #!/bin/bash -ex
 
+# Permit Ansible to use the configured UTF-8 locale over login sessions.
+python3 /usr/lib/turnkey-ansible/fix-locale.py /etc/default/locale /etc/locale.conf
+
 ADMIN_USER=ansible
 ADMIN_PASS=turnkey
 
